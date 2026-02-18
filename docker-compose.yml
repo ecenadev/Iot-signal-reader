@@ -1,0 +1,58 @@
+
+services:
+  mqtt:
+    image: eclipse-mosquitto
+    ports:
+      - "1883:1883"
+      - "9001:9001"  # WebSocket for dashboard
+    volumes:
+      - ./mqtt-broker/mosquitto.conf:/mosquitto/config/mosquitto.conf
+
+  api:
+    build: ./api-service
+    ports:
+      - "5000:5000"
+    environment:
+      DB_HOST: timescaledb
+      DB_PASSWORD: iotpassword
+    depends_on:
+      - timescaledb
+
+  sensor-simulator:
+    build: ./sensor-simulator
+    depends_on:
+      - mqtt
+    environment:
+      - MQTT_BROKER=mqtt
+
+  data-processor:
+    build: ./data-processor
+    depends_on:
+      - mqtt
+    ports:
+      - "5001:5001"  # Expose API if added later
+    environment:
+      - MQTT_BROKER=mqtt
+      - TSDB_HOST=timescaledb
+      - TSDB_NAME=iotdb
+      - TSDB_USER=iotuser
+      - TSDB_PASSWORD=iotpassword
+
+  timescaledb:
+    image: timescale/timescaledb:latest-pg14
+    environment:
+      POSTGRES_PASSWORD: iotpassword
+      POSTGRES_USER: iotuser
+      POSTGRES_DB: iotdb
+    volumes:
+      - tsdb-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U iotuser -d iotdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  tsdb-data:
